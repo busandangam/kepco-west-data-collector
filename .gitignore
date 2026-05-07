@@ -1,0 +1,19 @@
+# API 키
+.env
+
+# 수집 결과물
+output_data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Claude Code 설정
+.claude/
