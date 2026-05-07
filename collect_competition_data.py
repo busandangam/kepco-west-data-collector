@@ -374,9 +374,20 @@ def main():
                     help="test: 작은 범위 검증 / full: 2022~2024 전체")
     ap.add_argument("--targets", default="asos,airkorea,tms,gen,pollutants",
                     help="수집할 소스 (콤마구분: asos,airkorea,tms,gen,pollutants)")
+    ap.add_argument("--start", default=None,
+                    help="검색 시작일 (YYYYMMDD)")
+    ap.add_argument("--end", default=None,
+                    help="검색 종료일 (YYYYMMDD)")
     args = ap.parse_args()
 
-    if args.mode == "test":
+    if args.start or args.end:
+        if not args.start or not args.end:
+            raise SystemExit("Both --start and --end must be provided together.")
+        start = datetime.strptime(args.start, "%Y%m%d")
+        end = datetime.strptime(args.end, "%Y%m%d")
+        tms_plants = TMS_PLANTS
+        suffix = f"{args.start}_{args.end}"
+    elif args.mode == "test":
         start = datetime(2024, 12, 1)
         end   = datetime(2024, 12, 7)
         tms_plants = {"태안1호기": "8611", "서인천1호기": "8751"}

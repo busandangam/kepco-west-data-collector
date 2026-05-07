@@ -15,6 +15,7 @@
   python kepco_west_data_collector.py
 """
 
+import argparse
 import os
 import sys
 import time
@@ -501,31 +502,62 @@ def collect_asos(start_date: str, end_date: str) -> pd.DataFrame:
 # ─────────────────────────────────────────────
 
 def main():
-    print("=" * 60)
-    print("한국서부발전 데이터 수집")
-    print(f"실행: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print("=" * 60)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["test", "full"], default="test",
+                    help="test: 작은 범위 검증 / full: 2022~2024 전체")
+    ap.add_argument("--targets", default="gen,fuel",
+                    help="수집할 소스 (콤마구분: gen,fuel,atmos,airkorea)")
+    ap.add_argument("--start", default=None,
+                    help="시작 연월 (YYYYMM 또는 YYYYMMDD)")
+    ap.add_argument("--end", default=None,
+                    help="종료 연월 (YYYYMM 또는 YYYYMMDD)")
+    args = ap.parse_args()
 
     ensure_output_dir()
 
-    today = datetime.today()
-    # 날짜 기반 수집 기간 (최근 30일, ASOS는 전날까지만 제공)
-    start_date = (today - timedelta(days=30)).strftime("%Y%m%d")
-    end_date = (today - timedelta(days=1)).strftime("%Y%m%d")
-    # 발전실적·연료소비: 최근 12개월 (YYYYMM)
-    start_ym = (today - timedelta(days=365)).strftime("%Y%m")
-    end_ym   = today.strftime("%Y%m")
+    if args.mode == "test":
+        start_date = (datetime.today() - timedelta(days=30)).strftime("%Y%m%d")
+        end_date = (datetime.today() - timedelta(days=1)).strftime("%Y%m%d")
+        start_ym = (datetime.today() - timedelta(days=365)).strftime("%Y%m")
+        end_ym = datetime.today().strftime("%Y%m")
+        suffix = "test"
+    else:
+        if args.start and args.end:
+            s = args.start[:6]
+            e = args.end[:6]
+            start_ym = s
+            end_ym = e
+            start_date = args.start[:8] if len(args.start) >= 8 else s + "01"
+            end_date = args.end[:8] if len(args.end) >= 8 else e + "31"
+            suffix = f"{start_ym}_{end_ym}"
+        else:
+            start_date = "20220101"
+            end_date = "20241231"
+            start_ym = "202201"
+            end_ym = "202412"
+            suffix = "2022_2024"
 
-    print(f"\n수집 기간(일): {start_date} ~ {end_date}")
-    print(f"수집 기간(월): {start_ym} ~ {end_ym}")
+    targets = [t.strip() for t in args.targets.split(",") if t.strip()]
+
+    print("=" * 60)
+    print("한국서부발전 데이터 수집")
+    print(f"실행: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"기간(일): {start_date}  기간(월): {start_ym} ~ {end_ym}")
+    print(f"대상: {targets}")
+    print(f"저장 경로: {os.path.abspath(CONFIG['OUTPUT_DIR'])}")
+    print("=" * 60)
 
     results = {}
-
-    results["atmos_env"]   = collect_atmos_env(start_date, end_date)
-    results["generation"]  = collect_generation_performance(start_ym, end_ym)
-    results["fuel"]        = collect_fuel_consumption(start_ym, end_ym)
-    results["airkorea"]    = collect_airkorea()
-    results["asos"]        = collect_asos(start_date, end_date)
+    if "atmos_env" in targets or "atmos" in targets:
+        results["atmos_env"] = collect_atmos_env(start_date, end_date)
+    if "gen" in targets:
+        results["generation"] = collect_generation_performance(start_ym, end_ym)
+    if "fuel" in targets:
+        results["fuel"] = collect_fuel_consumption(start_ym, end_ym)
+    if "airkorea" in targets:
+        results["airkorea"] = collect_airkorea()
+    if "asos" in targets:
+        results["asos"] = collect_asos(start_date, end_date)
 
     print("\n" + "=" * 60)
     print("수집 완료 요약")
