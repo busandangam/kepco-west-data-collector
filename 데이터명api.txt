@@ -1,0 +1,35 @@
+데이터명
+
+엔드포인트
+
+일반인증키
+
+대기 환경 데이터
+
+https://apis.data.go.kr/B552522/AtmosphericEnvironmentService
+
+f6aee0670dc9c7336f4c7b2f95d05f514510fa7b6ba93dd6e715cb06cee0506e
+
+기상청 지상 일자료
+
+https://apis.data.go.kr/1360000/AsosDalyInfoService
+
+f6aee0670dc9c7336f4c7b2f95d05f514510fa7b6ba93dd6e715cb06cee0506e
+
+한국서부발전 발전 실적
+
+https://apis.data.go.kr/B552522/pg/development
+
+f6aee0670dc9c7336f4c7b2f95d05f514510fa7b6ba93dd6e715cb06cee0506e
+발전 연료 소비 실적
+
+https://apis.data.go.kr/B552522/pg/fuelConsumption
+
+f6aee0670dc9c7336f4c7b2f95d05f514510fa7b6ba93dd6e715cb06cee0506e
+
+에어코리아 대기오염정보
+
+https://apis.data.go.kr/B552584/ArpltnInforInqireSvc
+
+	
+f6aee0670dc9c7336f4c7b2f95d05f514510fa7b6ba93dd6e715cb06cee0506e
