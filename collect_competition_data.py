@@ -66,13 +66,19 @@ TMS_PLANTS = {
 # ─────────────────────────────────────────────
 
 def request_with_retry(url: str, params: dict, label: str = "") -> requests.Response | None:
-    """3회 재시도 + 지수 대기"""
+    """3회 재시도 + 지수 대기 (429는 60초 대기)"""
     last_err = None
     for attempt in range(1, RETRY_COUNT + 1):
         try:
             resp = requests.get(url, params=params, timeout=TIMEOUT)
             if resp.ok:
                 return resp
+            if resp.status_code == 429:
+                wait = 60 * attempt
+                print(f"      ⏳ [{label}] 429 rate limit, {wait}초 대기 후 재시도 ({attempt}/{RETRY_COUNT})")
+                time.sleep(wait)
+                last_err = f"HTTP 429: {resp.text[:100]}"
+                continue
             last_err = f"HTTP {resp.status_code}: {resp.text[:200]}"
         except requests.RequestException as e:
             last_err = str(e)
@@ -258,40 +264,42 @@ def collect_generation(start: datetime, end: datetime) -> pd.DataFrame:
     url = "https://apis.data.go.kr/B552522/pg/development/getDevelopment"
 
     all_items = []
-    page = 1
-    while page <= 500:
-        params = {
-            "serviceKey": SERVICE_KEY,
-            "pageNo": page,
-            "numOfRows": 100,
-            "startDate": start.strftime("%Y%m"),
-            "endDate":   end.strftime("%Y%m"),
-            "mode":      "monthly",
-        }
-        resp = request_with_retry(url, params, label=f"GEN-p{page}")
-        if resp is None:
-            break
-        try:
-            root = ET.fromstring(resp.content)
-            code = root.findtext("./header/resultCode", "")
-            if code != "00":
-                msg = root.findtext("./header/resultMsg", "")
-                print(f"    p{page} {code} {msg}")
+    for cs, ce in chunk_months(start, end):
+        print(f"  {cs:%Y-%m} 수집 중...")
+        page = 1
+        while page <= 200:
+            params = {
+                "serviceKey": SERVICE_KEY,
+                "pageNo": page,
+                "numOfRows": 100,
+                "startDate": cs.strftime("%Y%m"),
+                "endDate":   ce.strftime("%Y%m"),
+                "mode":      "monthly",
+            }
+            resp = request_with_retry(url, params, label=f"GEN-{cs:%Y%m}-p{page}")
+            if resp is None:
                 break
-            items = [{c.tag: c.text for c in item} for item in root.findall("./body/items/item")]
-            if not items:
+            try:
+                root = ET.fromstring(resp.content)
+                code = root.findtext("./header/resultCode", "")
+                if code != "00":
+                    msg = root.findtext("./header/resultMsg", "")
+                    print(f"    p{page} {code} {msg}")
+                    break
+                items = [{c.tag: c.text for c in item} for item in root.findall("./body/items/item")]
+                if not items:
+                    break
+                all_items.extend(items)
+                total = int(root.findtext("./body/totalCount", "0") or "0")
+                if page == 1:
+                    print(f"    total={total:,}, +{len(items)}건")
+                if page * 100 >= total:
+                    break
+                page += 1
+                time.sleep(REQUEST_DELAY)
+            except (ET.ParseError, KeyError) as e:
+                print(f"    p{page} 파싱오류: {e}")
                 break
-            all_items.extend(items)
-            total = int(root.findtext("./body/totalCount", "0") or "0")
-            if page == 1:
-                print(f"    total={total:,}")
-            if page * 100 >= total:
-                break
-            page += 1
-            time.sleep(REQUEST_DELAY)
-        except (ET.ParseError, KeyError) as e:
-            print(f"    p{page} 파싱오류: {e}")
-            break
 
     df = pd.DataFrame(all_items) if all_items else pd.DataFrame()
     return df
@@ -319,42 +327,45 @@ def collect_air_pollutants(start: datetime, end: datetime) -> pd.DataFrame:
     all_items = []
     for plant_label, gen_cd in AIR_POLLUTANTS_PLANTS.items():
         print(f"  발전소: {plant_label} (genNm={gen_cd})")
-        page = 1
-        while page <= 200:
-            params = {
-                "serviceKey": SERVICE_KEY,
-                "pageNo":    page,
-                "numOfRows": 100,
-                "startDate": start.strftime("%Y%m%d"),
-                "endDate":   end.strftime("%Y%m%d"),
-                "genNm":     gen_cd,
-            }
-            resp = request_with_retry(url, params, label=f"PLT-{plant_label}-p{page}")
-            if resp is None:
-                break
-            try:
-                root = ET.fromstring(resp.content)
-            except ET.ParseError as e:
-                print(f"    p{page} XML 파싱 실패: {e}")
-                break
+        for cs, ce in chunk_months(start, end):
+            page = 1
+            collected_for_chunk = 0
+            while page <= 200:
+                params = {
+                    "serviceKey": SERVICE_KEY,
+                    "pageNo":    page,
+                    "numOfRows": 100,
+                    "startDate": cs.strftime("%Y%m%d"),
+                    "endDate":   ce.strftime("%Y%m%d"),
+                    "genNm":     gen_cd,
+                }
+                resp = request_with_retry(url, params, label=f"PLT-{plant_label}-{cs:%Y%m}-p{page}")
+                if resp is None:
+                    break
+                try:
+                    root = ET.fromstring(resp.content)
+                except ET.ParseError as e:
+                    print(f"    {cs:%Y-%m} p{page} XML 파싱 실패: {e}")
+                    break
 
-            code = root.findtext("./header/resultCode", "")
-            if code != "00":
-                msg = root.findtext("./header/resultMsg", "")
-                print(f"    p{page} {code} {msg}")
-                break
+                code = root.findtext("./header/resultCode", "")
+                if code != "00":
+                    msg = root.findtext("./header/resultMsg", "")
+                    print(f"    {cs:%Y-%m} p{page} {code} {msg}")
+                    break
 
-            items = [{c.tag: c.text for c in item} for item in root.findall("./body/items/item")]
-            if not items:
-                break
-            all_items.extend(items)
-            total = int(root.findtext("./body/totalCount", "0") or "0")
-            if page == 1:
-                print(f"    total={total:,}")
-            if page * 100 >= total:
-                break
-            page += 1
-            time.sleep(REQUEST_DELAY)
+                items = [{c.tag: c.text for c in item} for item in root.findall("./body/items/item")]
+                if not items:
+                    break
+                all_items.extend(items)
+                collected_for_chunk += len(items)
+                total = int(root.findtext("./body/totalCount", "0") or "0")
+                if page == 1:
+                    print(f"    {cs:%Y-%m}: total={total:,}, +{len(items)}건")
+                if page * 100 >= total:
+                    break
+                page += 1
+                time.sleep(REQUEST_DELAY)
 
     df = pd.DataFrame(all_items) if all_items else pd.DataFrame()
     # API 버그 보정: genNm / genName 두 컬럼을 하나로 통합
